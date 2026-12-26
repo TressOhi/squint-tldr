@@ -2,10 +2,9 @@
 // servers implement), through OpenAI's SDK pointed at the provider's endpoint.
 import OpenAI from "openai";
 import { describeFailure, ScanError, type ApiFailure } from "../../errors";
-import { parseAnswerText } from "../../analysis/answer";
-import { ANALYSIS_JSON_SCHEMA } from "../../analysis/schema";
+import { parseJsonAnswer } from "../../analysis/answer";
 import { baseUrlOf } from "../providers";
-import { jsonInstructions, type LlmAdapter } from "../types";
+import { jsonInstructions, type LlmAdapter, type ModelOption } from "../types";
 
 export const openAiChat: LlmAdapter = (provider, conn) => {
   const client = new OpenAI({
@@ -20,7 +19,7 @@ export const openAiChat: LlmAdapter = (provider, conn) => {
     err instanceof ScanError ? err : describeFailure(toFailure(err), { ...context, ...(model && { model }) });
 
   return {
-    async analyze({ system, docText, docTitle, instruction, signal }) {
+    async analyze({ system, docText, docTitle, instruction, output, signal }) {
       const model = conn.model;
       const options = signal ? { signal } : {};
       const user = `<document title="${docTitle.replace(/"/g, "'")}">\n${docText}\n</document>\n\n${instruction}`;
@@ -30,11 +29,11 @@ export const openAiChat: LlmAdapter = (provider, conn) => {
           {
             model,
             messages: [
-              { role: "system", content: structured ? system : system + jsonInstructions(ANALYSIS_JSON_SCHEMA) },
+              { role: "system", content: structured ? system : system + jsonInstructions(output.jsonSchema) },
               { role: "user", content: user },
             ],
             ...(structured && {
-              response_format: { type: "json_schema", json_schema: { name: "policy_analysis", strict: true, schema: ANALYSIS_JSON_SCHEMA } },
+              response_format: { type: "json_schema", json_schema: { name: output.name, strict: true, schema: output.jsonSchema } },
             }),
           },
           options,
@@ -63,7 +62,7 @@ export const openAiChat: LlmAdapter = (provider, conn) => {
         throw new ScanError("The analysis ran out of room before it finished. Try a model with a larger output limit.");
       }
       return {
-        result: parseAnswerText(choice.message.content ?? "", provider.name),
+        result: parseJsonAnswer(choice.message.content ?? "", provider.name, output.schema),
         model: completion.model || model,
         usage: completion.usage ? { inputTokens: completion.usage.prompt_tokens, outputTokens: completion.usage.completion_tokens } : null,
       };
@@ -72,7 +71,7 @@ export const openAiChat: LlmAdapter = (provider, conn) => {
     async listModels(signal) {
       try {
         const models = [];
-        for await (const m of client.models.list(signal ? { signal } : {})) models.push({ id: m.id, label: m.id });
+        for await (const m of client.models.list(signal ? { signal } : {})) models.push(modelOption(m));
         return models.sort((a, b) => a.id.localeCompare(b.id));
       } catch (err) {
         throw fail(err);
@@ -80,6 +79,26 @@ export const openAiChat: LlmAdapter = (provider, conn) => {
     },
   };
 };
+
+/**
+ * Some providers add details to the standard model object: OpenRouter sends context_length and
+ * architecture.output_modalities, Groq sends context_window. Use them when they're there.
+ */
+export function modelOption(m: OpenAI.Model): ModelOption {
+  const extra = m as OpenAI.Model & {
+    context_length?: unknown;
+    context_window?: unknown;
+    architecture?: { output_modalities?: unknown };
+  };
+  const context = [extra.context_length, extra.context_window].find((n): n is number => typeof n === "number" && n > 0);
+  const outputs = extra.architecture?.output_modalities;
+  return {
+    id: m.id,
+    label: m.id,
+    ...(context !== undefined && { contextWindow: context }),
+    ...(Array.isArray(outputs) && { textOutput: outputs.includes("text") }),
+  };
+}
 
 function toFailure(err: unknown): ApiFailure {
   if (err instanceof OpenAI.APIUserAbortError) return { aborted: true, message: err.message };

@@ -2,6 +2,7 @@
 // (structured outputs, where the provider supports them) and used to validate the response
 // before we trust it.
 import * as z from "zod/v4";
+import type { OutputFormat } from "../llm/types";
 import categories from "./data/categories.json" with { type: "json" };
 
 /** Clause categories and their labels (data/categories.json). */
@@ -59,6 +60,8 @@ export const ANALYSIS_JSON_SCHEMA: Record<string, unknown> = (() => {
   delete schema.$schema; // some providers reject the dialect marker
   return schema;
 })();
+
+export const ANALYSIS_OUTPUT: OutputFormat<AnalysisResult> = { name: "policy_analysis", schema: AnalysisResult, jsonSchema: ANALYSIS_JSON_SCHEMA };
 
 /** What the extension stores and shows: the model's answer plus our own checks and metadata. */
 export interface Scan extends AnalysisResult {

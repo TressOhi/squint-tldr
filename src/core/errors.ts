@@ -38,7 +38,7 @@ export function describeFailure(f: ApiFailure, { providerName, model, local }: F
     case 403:
       return new ScanError(
         local
-          ? `${providerName} refused the request. It may need to allow browser extensions; see Squint's README.`
+          ? `${providerName} refused the request. It may need to allow browser extensions; see Scrutic's README.`
           : `This key doesn't have access${model ? ` to ${model}` : ""}.`,
         "bad_key",
       );

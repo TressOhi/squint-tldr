@@ -1,6 +1,8 @@
 // Everything is stored locally in this browser profile. Nothing leaves it except the
 // document text sent to the provider the user chose, using their own key.
 import type { Scan } from "../core/analysis/schema";
+import type { ConsentAsk } from "../core/documents/consent-ask";
+import type { RouteStep } from "../core/consent/banner-help";
 import { emptyConnection, findProvider, isReady, type Connection, type ProviderInfo } from "../core/llm/providers";
 
 export interface Settings {
@@ -9,10 +11,12 @@ export interface Settings {
   /** Key, model and endpoint per provider id, so switching back and forth keeps each setup. */
   connections: Partial<Record<string, Connection>>;
   autoReject: boolean;
+  /** Ask the AI model about cookie banners Scrutic can't refuse by itself. Off unless chosen. */
+  aiBanners: boolean;
   pausedSites: string[];
 }
 
-const DEFAULTS: Settings = { provider: "", connections: {}, autoReject: true, pausedSites: [] };
+const DEFAULTS: Settings = { provider: "", connections: {}, autoReject: true, aiBanners: false, pausedSites: [] };
 
 export async function getSettings(): Promise<Settings> {
   // Passing the defaults object returns stored values with defaults filled in.
@@ -50,6 +54,28 @@ export function siteOf(url: string): string {
   }
 }
 
+// Routes through cookie banners that the AI helper found, by site, so each site needs the model
+// at most once.
+const ROUTES_KEY = "bannerRoutes";
+const ROUTES_MAX = 200;
+type Routes = Record<string, { steps: RouteStep[]; at: number }>;
+
+export async function getBannerRoute(site: string): Promise<RouteStep[] | null> {
+  const stored = await chrome.storage.local.get<{ [ROUTES_KEY]?: Routes }>(ROUTES_KEY);
+  return stored[ROUTES_KEY]?.[site]?.steps ?? null;
+}
+
+export async function putBannerRoute(site: string, steps: RouteStep[]): Promise<void> {
+  const stored = await chrome.storage.local.get<{ [ROUTES_KEY]?: Routes }>(ROUTES_KEY);
+  const routes = { ...stored[ROUTES_KEY], [site]: { steps, at: Date.now() } };
+  const newest = Object.entries(routes).sort(([, a], [, b]) => b.at - a.at).slice(0, ROUTES_MAX);
+  await chrome.storage.local.set({ [ROUTES_KEY]: Object.fromEntries(newest) });
+}
+
+export async function clearBannerRoutes(): Promise<void> {
+  await chrome.storage.local.remove(ROUTES_KEY);
+}
+
 /** URL without its fragment, used as the cache key for a document. */
 export const documentKey = (url: string): string => url.split("#")[0] ?? url;
 
@@ -83,10 +109,12 @@ export async function removeCachedScan(url: string): Promise<void> {
 // Per-tab cookie results, written by the background worker, read by the side panel.
 export interface CookieResult {
   cmp: string;
-  method: "reject_all" | "settings";
+  method: "reject_all" | "settings" | "ai";
   switched: number;
   site: string;
   at: number;
+  /** What the banner asked for, read from its text. */
+  asked?: ConsentAsk;
 }
 
 export const tabKey = (tabId: number): string => `tab:${tabId}`;

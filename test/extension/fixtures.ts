@@ -12,7 +12,7 @@ export const test = base.extend<{ context: BrowserContext; extensionId: string }
   // eslint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form.
   context: async ({}, use) => {
     if (!existsSync(join(DIST, "manifest.json"))) throw new Error("Run `npm run build` before the extension tests.");
-    const profile = mkdtempSync(join(tmpdir(), "squint-test-"));
+    const profile = mkdtempSync(join(tmpdir(), "scrutic-test-"));
     const context = await chromium.launchPersistentContext(profile, {
       channel: "chromium",
       args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
@@ -83,7 +83,7 @@ export const ANALYSIS = {
   opt_outs: [{ action: "Opt out of sale", how: "Settings", url: "" }],
 };
 
-export async function servePolicy(context: BrowserContext, origin = "https://policy.squint.test"): Promise<{ count: number }> {
+export async function servePolicy(context: BrowserContext, origin = "https://policy.scrutic.test"): Promise<{ count: number }> {
   const calls = { count: 0 };
   await context.route(`${origin}/**`, async (route) => {
     calls.count++;
@@ -106,6 +106,8 @@ interface FakeOptions {
   delayMs?: number;
   /** openai-chat: reject JSON-schema output with a 400, like providers that don't support it. */
   rejectJsonSchema?: boolean;
+  /** What the model answers; defaults to ANALYSIS. */
+  analysis?: unknown;
 }
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -114,6 +116,7 @@ const fulfilled = (p: Promise<void>) => p.catch(() => undefined); // the page ma
 /** Fakes a provider's endpoint, speaking its protocol. */
 export async function fakeProvider(context: BrowserContext, provider: ProviderInfo, opts: FakeOptions): Promise<FakeProvider> {
   const fake: FakeProvider = { scans: 0, bodies: [] };
+  const answer = JSON.stringify(opts.analysis ?? ANALYSIS);
   const base = provider.baseUrl.replace(/\/$/, "");
   await context.route(`${base}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -127,7 +130,7 @@ export async function fakeProvider(context: BrowserContext, provider: ProviderIn
         fake.scans++;
         if (body) fake.bodies.push(body);
         await new Promise((r) => setTimeout(r, opts.delayMs ?? 0));
-        return fulfilled(route.fulfill({ status: 200, contentType: "text/event-stream", body: messagesStream(JSON.stringify(ANALYSIS), String(body?.model)) }));
+        return fulfilled(route.fulfill({ status: 200, contentType: "text/event-stream", body: messagesStream(answer, String(body?.model)) }));
       }
     } else {
       if (path.endsWith("/models")) return json(route, { object: "list", data: opts.models.map((id) => ({ id, object: "model", created: 0, owned_by: "test" })) });
@@ -138,7 +141,7 @@ export async function fakeProvider(context: BrowserContext, provider: ProviderIn
         await new Promise((r) => setTimeout(r, opts.delayMs ?? 0));
         return fulfilled(json(route, {
           id: "chatcmpl-test", object: "chat.completion", created: 0, model: body?.model,
-          choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "```json\n" + JSON.stringify(ANALYSIS) + "\n```", refusal: null } }],
+          choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "```json\n" + answer + "\n```", refusal: null } }],
           usage: { prompt_tokens: 1000, completion_tokens: 300, total_tokens: 1300 },
         }));
       }

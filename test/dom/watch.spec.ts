@@ -6,7 +6,7 @@ const bundle = buildSync({
   entryPoints: ["src/content/watch.ts"],
   bundle: true,
   format: "iife",
-  globalName: "SquintWatch",
+  globalName: "ScruticWatch",
   write: false,
   target: "chrome116",
 }).outputFiles[0]?.text ?? "";
@@ -20,7 +20,7 @@ test("still finds a late banner on a page that never stops changing", async ({ p
   const found = await page.evaluate(
     () =>
       new Promise<boolean>((resolve) => {
-        const w = window as unknown as { SquintWatch: typeof import("../../src/content/watch") };
+        const w = window as unknown as { ScruticWatch: typeof import("../../src/content/watch") };
         // A ticker that mutates the DOM every 30ms, far more often than the 100ms delay.
         const ticker = setInterval(() => {
           document.body.firstElementChild?.replaceChildren(String(Date.now()));
@@ -28,7 +28,7 @@ test("still finds a late banner on a page that never stops changing", async ({ p
         setTimeout(() => {
           document.body.append(Object.assign(document.createElement("div"), { id: "banner" }));
         }, 300);
-        w.SquintWatch.watch({
+        w.ScruticWatch.watch({
           root: document.body,
           delayMs: 100,
           timeoutMs: 2000,
@@ -53,9 +53,9 @@ test("a change during a slow attempt triggers one more attempt", async ({ page }
   const calls = await page.evaluate(
     () =>
       new Promise<number>((resolve) => {
-        const w = window as unknown as { SquintWatch: typeof import("../../src/content/watch") };
+        const w = window as unknown as { ScruticWatch: typeof import("../../src/content/watch") };
         let calls = 0;
-        w.SquintWatch.watch({
+        w.ScruticWatch.watch({
           root: document.body,
           delayMs: 20,
           timeoutMs: 2000,
@@ -81,12 +81,12 @@ test("stops at the timeout", async ({ page }) => {
   const calls = await page.evaluate(
     () =>
       new Promise<number>((resolve) => {
-        const w = window as unknown as { SquintWatch: typeof import("../../src/content/watch") };
+        const w = window as unknown as { ScruticWatch: typeof import("../../src/content/watch") };
         let calls = 0;
         const ticker = setInterval(() => {
           document.body.append(document.createElement("i"));
         }, 20);
-        w.SquintWatch.watch({ root: document.body, delayMs: 20, timeoutMs: 200, attempt: () => Promise.resolve(++calls < 0) });
+        w.ScruticWatch.watch({ root: document.body, delayMs: 20, timeoutMs: 200, attempt: () => Promise.resolve(++calls < 0) });
         setTimeout(() => {
           const atTimeout = calls;
           setTimeout(() => {

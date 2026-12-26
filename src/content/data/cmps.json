@@ -52,7 +52,13 @@
     "name": "Google Funding Choices",
     "detect": ".fc-consent-root",
     "reject": [
-      ".fc-cta-do-not-consent"
+      ".fc-cta-do-not-consent",
+      ".fc-data-preferences-reject-all"
+    ],
+    "settings": ".fc-cta-manage-options",
+    "panel": ".fc-consent-root",
+    "save": [
+      ".fc-confirm-choices"
     ]
   },
   {
@@ -129,7 +135,7 @@
   },
   {
     "name": "Borlabs",
-    "detect": "#BorlabsCookieBox",
+    "detect": "#BorlabsCookieBox, [aria-labelledby=BorlabsCookieEntranceA11YHeadline]",
     "reject": [
       "[data-cookie-refuse]",
       "._brlbs-refuse-btn"
@@ -162,6 +168,13 @@
     "reject": [
       "#cmpbntnotxt",
       ".cmpboxbtnno"
+    ]
+  },
+  {
+    "name": "Google",
+    "detect": ".glue-cookie-notification-bar",
+    "reject": [
+      ".glue-cookie-notification-bar__reject"
     ]
   }
 ]

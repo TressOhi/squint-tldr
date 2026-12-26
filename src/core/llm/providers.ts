@@ -1,9 +1,9 @@
-// The AI providers Squint can use. The list itself is data (data/providers.json); code only
+// The AI providers Scrutic can use. The list itself is data (data/providers.json); code only
 // knows the wire protocols, each handled by one adapter in this folder. Adding a provider that
 // speaks a known protocol is a JSON change, with no code.
 import providers from "./data/providers.json" with { type: "json" };
 
-/** The APIs Squint can speak. Each has an adapter: see ./index.ts. */
+/** The APIs Scrutic can speak. Each has an adapter: see ./index.ts. */
 export type Protocol = "anthropic-messages" | "openai-chat";
 
 /** USD per million tokens. */
@@ -39,7 +39,7 @@ export const PROVIDERS = providers as readonly ProviderInfo[];
 
 export const findProvider = (id: string): ProviderInfo | undefined => PROVIDERS.find((p) => p.id === id);
 
-/** What Squint needs to call one provider. Stored per provider, so switching back keeps it. */
+/** What Scrutic needs to call one provider. Stored per provider, so switching back keeps it. */
 export interface Connection {
   apiKey: string;
   model: string;

@@ -5,7 +5,7 @@ import { createClient } from "../llm";
 import { costOf, type Connection, type ProviderInfo } from "../llm/providers";
 import { SYSTEM_PROMPT } from "./prompt";
 import { verifyQuotes } from "./quotes";
-import type { Scan } from "./schema";
+import { ANALYSIS_OUTPUT, type Scan } from "./schema";
 
 /** Roughly 150k tokens. Longer documents are cut, and the result says so. */
 export const MAX_CHARS = 600_000;
@@ -40,6 +40,7 @@ export async function analyzeDocument({ provider, connection, text, url = "", ti
     instruction:
       `Analyse the document above${url ? ` (from ${url})` : ""}.` +
       (truncated ? " It was cut short because of its length; analyse what is there." : ""),
+    output: ANALYSIS_OUTPUT,
     signal,
   });
 

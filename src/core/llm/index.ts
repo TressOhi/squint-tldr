@@ -15,3 +15,4 @@ export async function createClient(provider: ProviderInfo, conn: Connection): Pr
 }
 
 export type { LlmClient, ModelOption } from "./types";
+export { chooseModels, type ModelChoice } from "./models";
