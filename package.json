@@ -1,8 +1,8 @@
 {
-  "name": "squint",
-  "version": "0.1.0",
+  "name": "scrutic",
+  "version": "0.1.1",
   "private": true,
-  "description": "Squint at the small print: auto-reject cookie banners and flag risky clauses in privacy policies and terms.",
+  "description": "The small print, scrutinised. Auto-rejects cookie banners and flags risky clauses in privacy policies and terms.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "test": "npm run build && playwright test",
     "test:unit": "playwright test --project=unit",
     "check": "npm run typecheck && npm run lint && npm test",
-    "package": "npm run build && cd dist && zip -qr ../squint.zip ."
+    "package": "npm run build && cd dist && zip -qr ../scrutic.zip ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.10.0",

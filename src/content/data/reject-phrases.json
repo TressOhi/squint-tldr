@@ -1,9 +1,9 @@
 {
   "en": [
     "reject( all)?( cookies)?",
-    "reject (all )?(optional|non[- ]?essential|additional) cookies",
+    "reject (all )?(optional|non[- ]?essential|additional|unnecessary|marketing)( cookies)?",
     "decline( all)?( cookies)?",
-    "decline (optional|non[- ]?essential) cookies",
+    "decline (all )?(optional|non[- ]?essential|additional|unnecessary)( cookies)?",
     "deny( all)?( cookies)?",
     "refuse( all)?( cookies)?",
     "disagree( and close)?",
@@ -14,14 +14,48 @@
     "continue without (accepting|agreeing|consent)",
     "do not consent"
   ],
-  "de": ["alle ablehnen", "ablehnen", "nur notwendige( cookies)?"],
-  "fr": ["tout refuser", "refuser( tout)?", "continuer sans accepter"],
-  "es": ["rechazar( todo| todas)?"],
-  "it": ["rifiuta( tutto)?"],
-  "nl": ["alles weigeren", "weigeren"],
-  "pt": ["rejeitar( tudo)?", "recusar"],
-  "pl": ["odrzuć( wszystkie)?"],
-  "sv": ["avvisa alla"],
-  "da": ["afvis alle"],
-  "fi": ["hylkää kaikki"]
+  "de": [
+    "alle( cookies)? ablehnen",
+    "ablehnen",
+    "nur notwendige( cookies)?",
+    "nur (essenzielle|essentielle|notwendige|erforderliche|technisch notwendige)( cookies)?( akzeptieren| zulassen| erlauben| verwenden)?",
+    "(weiter|fortfahren) ohne (zustimmung|einwilligung)",
+    "nicht einverstanden"
+  ],
+  "fr": [
+    "tout refuser",
+    "refuser( tout| tous les cookies)?",
+    "continuer sans accepter",
+    "(accepter|autoriser|utiliser) (uniquement|seulement) (les )?(cookies )?(strictement )?(nécessaires|essentiels)( cookies)?",
+    "(uniquement|seulement) (les )?(cookies )?(strictement )?(nécessaires|essentiels)( cookies)?"
+  ],
+  "es": [
+    "rechazar( todo| todas)?"
+  ],
+  "it": [
+    "rifiuta( tutto| tutti)?( i cookie)?",
+    "(accetta|consenti|usa) solo (i )?(cookie )?(necessari|essenziali|tecnici)( cookie)?",
+    "solo (i )?(cookie )?(necessari|essenziali|tecnici)( cookie)?",
+    "continua senza accettare"
+  ],
+  "nl": [
+    "alles weigeren",
+    "weigeren"
+  ],
+  "pt": [
+    "rejeitar( tudo)?",
+    "recusar"
+  ],
+  "pl": [
+    "odrzuć( wszystkie)?"
+  ],
+  "sv": [
+    "avvisa alla"
+  ],
+  "da": [
+    "afvis alle"
+  ],
+  "fi": [
+    "hylkää kaikki"
+  ]
 }

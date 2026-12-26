@@ -1,6 +1,9 @@
 import { analyzeDocument } from "../../core/analysis/analyze";
 import { ScanError } from "../../core/errors";
 import { fetchDocument, FetchError } from "../../core/documents/extract";
+import { checkLegalText } from "../../core/documents/legal-text";
+import { describeConsentAsk } from "../../core/documents/consent-ask";
+import { looksLikePolicyPage } from "../../core/documents/policy-page";
 import { CATEGORIES, type DocumentType, type Flag, type Scan, type Verdict } from "../../core/analysis/schema";
 import {
   activeConnection,
@@ -54,6 +57,12 @@ interface PendingDocument {
   title: string;
   url: string;
   source: Source;
+  /** Policy and terms pages the document links to (page scans only). */
+  links?: PolicyLink[];
+}
+interface PolicyLink {
+  text: string;
+  url: string;
 }
 
 let activeTab: chrome.tabs.Tab | undefined;
@@ -86,7 +95,8 @@ async function refresh(): Promise<void> {
   ui.scanPage.disabled = !isWebUrl(url) || controller !== null;
   ui.siteName.textContent = site || "this site";
   ui.siteToggle.disabled = !site || !settings.autoReject;
-  ui.siteToggle.checked = !paused;
+  // Shows off when auto-reject is off everywhere, not just greyed out while still "on".
+  ui.siteToggle.checked = settings.autoReject && !paused;
 
   renderCookieStatus({ enabled: settings.autoReject, isWeb: !!site, paused, cookie });
 
@@ -99,15 +109,21 @@ async function refresh(): Promise<void> {
 function renderCookieStatus(s: { enabled: boolean; isWeb: boolean; paused: boolean; cookie: CookieResult | null }): void {
   const [state, title, detail] = ((): [string, string, string] => {
     if (!s.enabled) return ["off", "Cookie auto-reject is off", "Turn it on in Settings."];
-    if (!s.isWeb) return ["", "Cookie banners", "Open a website to see what Squint did."];
-    if (s.paused) return ["off", "Paused on this site", "Squint won't touch cookie banners here."];
-    if (!s.cookie) return ["", "No cookie banner handled", "Either there wasn't one, or Squint didn't recognise it."];
+    if (!s.isWeb) return ["", "Cookie banners", "Open a website to see what Scrutic did."];
+    if (s.paused) return ["off", "Paused on this site", "Scrutic won't touch cookie banners here."];
+    if (!s.cookie) return ["", "No cookie banner handled", "Either there wasn't one, or Scrutic didn't recognise it."];
+    const categories = `${s.cookie.switched} optional ${s.cookie.switched === 1 ? "category" : "categories"}`;
     const how =
-      s.cookie.method === "settings"
-        ? `Switched off ${s.cookie.switched} optional ${s.cookie.switched === 1 ? "category" : "categories"} and saved`
-        : "Chose “Reject all”";
-    const vendor = s.cookie.cmp !== "generic" ? ` (${s.cookie.cmp})` : "";
-    return ["ok", "Cookie banner rejected", `${how}${vendor}.`];
+      s.cookie.method === "ai"
+        ? s.cookie.switched > 0
+          ? `Your AI model found the way to refuse; Scrutic switched off ${categories}`
+          : "Your AI model found the way to refuse"
+        : s.cookie.method === "settings"
+          ? `Switched off ${categories} and saved`
+          : "Chose “Reject all”";
+    const vendor = s.cookie.cmp !== "generic" && s.cookie.method !== "ai" ? ` (${s.cookie.cmp})` : "";
+    const asked = describeConsentAsk(s.cookie.asked);
+    return ["ok", "Cookie banner rejected", `${how}${vendor}.${asked ? ` ${asked}` : ""}`];
   })();
   ui.cookieDot.className = `dot ${state}`.trim();
   ui.cookieTitle.textContent = title;
@@ -150,18 +166,46 @@ ui.scanPage.addEventListener("click", () => {
   void runScan(async () => {
     setStatus("Reading the page…");
     try {
-      const [injection] = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: () => ({ text: document.body.innerText, title: document.title }),
-      });
+      const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: readPage });
       const page = injection?.result;
       if (!page) throw new Error("no result");
-      return { ...page, url, source: "page" };
+      return { text: page.text, title: page.title, url, source: "page", links: policyLinks(page.links) };
     } catch {
       throw new ScanError("Chrome doesn't let extensions read this page.", "input");
     }
   });
 });
+
+/** Runs inside the page: its text, title, and links that might lead to its policies. Self-contained. */
+function readPage(): { text: string; title: string; links: PolicyLink[] } {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("a[href]")]
+    .filter((a) => /privacy|terms|legal|conditions|cookie|eula|agreement|tos\b/i.test(`${a.innerText} ${a.pathname}`))
+    .slice(0, 50)
+    .map((a) => ({ text: a.innerText.trim(), url: a.href }));
+  return { text: document.body.innerText, title: document.title, links };
+}
+
+/** The page's own policy links, best first: real policy addresses, one per page, at most four. */
+function policyLinks(found: readonly PolicyLink[]): PolicyLink[] {
+  const seen = new Set<string>();
+  const links: PolicyLink[] = [];
+  for (const link of found) {
+    let path: string;
+    try {
+      const url = new URL(link.url);
+      if (!/^https?:$/.test(url.protocol)) continue;
+      path = url.pathname;
+    } catch {
+      continue;
+    }
+    const key = documentKey(link.url);
+    const text = link.text.replace(/\s+/g, " ").slice(0, 60);
+    if (!text || seen.has(key) || !looksLikePolicyPage(path, text)) continue;
+    seen.add(key);
+    links.push({ text, url: key });
+  }
+  return links.slice(0, 4);
+}
 
 ui.linkForm.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -170,6 +214,10 @@ ui.linkForm.addEventListener("submit", (e) => {
     showError("That doesn't look like a web address.");
     return;
   }
+  scanLink(url);
+});
+
+function scanLink(url: string): void {
   void runScan(async (signal) => {
     // Skip the download too when this exact link was scanned before.
     const cached = await getCachedScan(documentKey(url));
@@ -178,7 +226,7 @@ ui.linkForm.addEventListener("submit", (e) => {
     const doc = await fetchDocument(url, signal);
     return { text: doc.text, title: doc.title, url: documentKey(doc.finalUrl), source: "link" };
   });
-});
+}
 
 /** "example.com/terms" → "https://example.com/terms"; null if it isn't a usable web address. */
 function parseLink(raw: string): string | null {
@@ -200,7 +248,8 @@ ui.cancel.addEventListener("click", () => controller?.abort());
 
 type Loaded = PendingDocument | { cached: Scan; source: Source };
 
-async function runScan(load: (signal: AbortSignal) => Promise<Loaded>): Promise<void> {
+/** `force` skips the quick "is this even a policy?" check (the user chose "Scan anyway"). */
+async function runScan(load: (signal: AbortSignal) => Promise<Loaded>, { force = false } = {}): Promise<void> {
   // Claim the scan synchronously, before any await, so a double click can't start two.
   if (controller) return;
   const ctrl = new AbortController();
@@ -220,6 +269,11 @@ async function runScan(load: (signal: AbortSignal) => Promise<Loaded>): Promise<
     const cached = doc.url ? await getCachedScan(doc.url) : null;
     if (cached) {
       renderResult(cached, doc.source);
+      return;
+    }
+    // Answer at once, without a model call, when the text plainly isn't a policy.
+    if (!force && !checkLegalText(doc.text, { url: doc.url, title: doc.title }).likely) {
+      renderNotPolicy(doc);
       return;
     }
     const active = activeConnection(await getSettings());
@@ -265,6 +319,26 @@ function clearResult(): void {
 function renderResult(scan: Scan, source: Source): void {
   shown = source;
   ui.result.replaceChildren(...resultNodes(scan));
+  ui.result.hidden = false;
+}
+
+/** Shown instead of a scan when the quick check says the text isn't a policy. */
+function renderNotPolicy(doc: PendingDocument): void {
+  shown = doc.source;
+  const links = doc.links ?? [];
+  ui.result.replaceChildren(
+    el("div", { class: "card not-policy" },
+      el("div", { class: "flag-title" }, "This doesn't look like a policy or terms"),
+      el("p", { class: "muted small" },
+        "It doesn't use the wording privacy policies and terms do, so Scrutic hasn't sent it to your AI model."),
+      links.length > 0 ? el("div", { class: "small label-line" }, "This page links to:") : null,
+      links.length > 0
+        ? el("div", { class: "policy-links" }, links.map((link) =>
+            el("button", { class: "btn policy-link", type: "button", title: link.url, onclick: () => { scanLink(link.url); } }, `Scan “${link.text}”`)))
+        : null,
+      el("button", { class: "rescan", type: "button", onclick: () => void runScan(() => Promise.resolve(doc), { force: true }) },
+        "Scan it anyway")),
+  );
   ui.result.hidden = false;
 }
 

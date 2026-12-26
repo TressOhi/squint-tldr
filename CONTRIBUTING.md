@@ -1,4 +1,4 @@
-# Contributing to Squint
+# Contributing to Scrutic
 
 Thanks for helping. Please open an issue before starting anything large.
 
@@ -17,7 +17,8 @@ Load `dist/` as an unpacked extension (see the README) and run `npm run watch` w
 - TypeScript in strict mode, linted with `typescript-eslint`'s strict type-checked rules. `npm run check` must pass, and CI runs the same command.
 - Content from web pages and model output is untrusted. Render it with `textContent` (see `src/ui/dom.ts`), never as HTML.
 - No new permissions without discussion: every permission makes Chrome Web Store review harder and asks more of users.
-- No telemetry, no remote code, no Squint servers.
+- No telemetry, no remote code, no Scrutic servers.
+- Spacing comes from the scale in `static/styles/base.css` (`--space-1` to `--space-5`). Lay out groups with `.stack` and label + control + hint with `.field`, which space their children, rather than putting margins on individual elements.
 - Dependencies are pinned to exact versions.
 
 ## Where things go
@@ -26,7 +27,7 @@ See the layout in the README. In short: logic that doesn't need the browser exte
 
 ## Adding an AI provider
 
-If the provider speaks a protocol Squint already supports (`anthropic-messages` or `openai-chat`), add an entry to [`src/core/llm/data/providers.json`](src/core/llm/data/providers.json); no code is needed:
+If the provider speaks a protocol Scrutic already supports (`anthropic-messages` or `openai-chat`), add an entry to [`src/core/llm/data/providers.json`](src/core/llm/data/providers.json); no code is needed:
 
 ```json
 {

@@ -6,7 +6,7 @@ const bundle = buildSync({
   entryPoints: ["src/core/documents/extract.ts"],
   bundle: true,
   format: "iife",
-  globalName: "SquintExtract",
+  globalName: "ScruticExtract",
   write: false,
   target: "chrome116",
 }).outputFiles[0]?.text ?? "";
@@ -15,8 +15,8 @@ async function textOf(page: import("@playwright/test").Page, html: string): Prom
   await page.setContent("<!doctype html><html><body></body></html>");
   await page.addScriptTag({ content: bundle });
   return page.evaluate((h) => {
-    const w = window as unknown as { SquintExtract: typeof import("../../src/core/documents/extract") };
-    return w.SquintExtract.htmlToText(h).text;
+    const w = window as unknown as { ScruticExtract: typeof import("../../src/core/documents/extract") };
+    return w.ScruticExtract.htmlToText(h).text;
   }, html);
 }
 

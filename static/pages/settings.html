@@ -3,26 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Squint TL;DR settings</title>
+  <title>Scrutic settings</title>
   <link rel="stylesheet" href="../styles/base.css">
   <link rel="stylesheet" href="../styles/settings.css">
 </head>
 <body>
   <main class="wrap">
-    <div class="brand"><img src="../icons/48.png" alt="">Squint TL;DR</div>
-    <p class="lede">Squint auto-rejects cookie banners and flags the risky parts of privacy policies and terms.</p>
+    <div class="brand"><img src="../icons/48.png" alt="">Scrutic</div>
+    <p class="lede">Scrutic auto-rejects cookie banners and flags the risky parts of privacy policies and terms.</p>
 
-    <section class="card">
-      <h2>AI model</h2>
-      <p class="muted">Policy scans use an AI model through your own account: pick a provider, connect it, then choose a model. Cookie auto-reject doesn't need any of this.</p>
+    <section class="card stack">
+      <div class="card-head">
+        <h2>AI model</h2>
+        <p class="muted">Policy scans use an AI model through your own account: pick a provider, connect it, then choose a model. Cookie auto-reject doesn't need any of this.</p>
+      </div>
 
-      <label for="provider" class="label">Provider</label>
-      <select id="provider">
-        <option value="">Choose a provider…</option>
-      </select>
-      <p id="provider-note" class="small muted note" hidden></p>
+      <div class="field">
+        <label for="provider" class="label">Provider</label>
+        <select id="provider">
+          <option value="">Choose a provider…</option>
+        </select>
+        <p id="provider-note" class="hint" hidden></p>
+      </div>
 
-      <form id="connect-form" class="connect" hidden>
+      <form id="connect-form" class="stack" hidden>
         <div id="endpoint-field" class="field" hidden>
           <label for="base-url" class="label">Server address</label>
           <input type="text" inputmode="url" id="base-url" autocomplete="off" spellcheck="false">
@@ -30,41 +34,77 @@
         <div id="key-field" class="field" hidden>
           <label for="api-key" class="label" id="key-label">API key</label>
           <input type="password" id="api-key" autocomplete="off" spellcheck="false">
+          <p id="key-help" class="hint" hidden>No key yet? Create one at <a id="key-link" target="_blank" rel="noopener noreferrer"></a>. Setting a spending limit there is a good idea.</p>
         </div>
-        <button class="btn primary" type="submit" id="connect">Save and test</button>
+        <div class="field">
+          <button class="btn primary" type="submit" id="connect">Save and test</button>
+          <div class="status-row" id="status-row" hidden>
+            <span id="key-status" class="small muted" role="status"></span>
+            <button class="btn link" type="button" id="remove-key" hidden>Remove key</button>
+          </div>
+        </div>
       </form>
-      <div class="row tight" id="status-row" hidden>
-        <span id="key-status" class="muted small" role="status"></span>
-        <button class="btn link" type="button" id="remove-key" hidden>Remove key</button>
-      </div>
-      <p id="key-help" class="small muted" hidden>No key yet? Create one at <a id="key-link" target="_blank" rel="noopener noreferrer"></a>. Setting a spending limit there is a good idea.</p>
 
       <div id="model-field" class="field" hidden>
         <label for="model" class="label">Model</label>
         <select id="model"></select>
+        <label class="check small muted" id="show-all-row" hidden>
+          <input type="checkbox" id="show-all"><span id="show-all-text">Show all models</span>
+        </label>
       </div>
     </section>
 
-    <section class="card">
+    <section class="card stack">
       <h2>Cookie banners</h2>
       <label class="check">
-        <input type="checkbox" id="auto-reject">
+        <input type="checkbox" role="switch" id="auto-reject">
         <span>Automatically reject cookie banners</span>
       </label>
-      <h3>Paused sites</h3>
-      <ul id="paused" class="paused"></ul>
-      <p id="no-paused" class="muted small">None. Pause a site from the Squint side panel.</p>
+      <div class="field">
+        <label class="check">
+          <input type="checkbox" role="switch" id="ai-banners">
+          <span>Ask the AI model about banners Scrutic can't refuse</span>
+        </label>
+        <p class="hint" id="ai-banners-hint">When a banner has no clear way to refuse, Scrutic sends its text and buttons to your AI model and asks which to switch off and press. Your provider learns which site you visited. Scrutic never lets the model accept anything, and it remembers each site's route so it asks once per site, usually for a fraction of a cent.</p>
+        <p class="hint" id="ai-banners-needs-model" hidden>Connect an AI model above to use this.</p>
+      </div>
+      <div class="field">
+        <h3>Paused sites</h3>
+        <ul id="paused" class="paused"></ul>
+        <p id="no-paused" class="hint">None. Pause a site from the Scrutic side panel.</p>
+      </div>
     </section>
 
-    <section class="card">
+    <section class="card stack">
       <h2>Privacy</h2>
-      <ul class="small privacy">
-        <li>Your keys are stored only in this browser profile, in the extension's local storage.</li>
-        <li>When you scan, the document's text goes straight from your browser to the provider you chose. There is no Squint server. With a provider that runs on your computer, nothing leaves it.</li>
-        <li>Cookie auto-reject runs entirely in your browser and sends nothing anywhere.</li>
-        <li>Recent scan results are kept locally so reopening a policy doesn't cost another scan.</li>
-      </ul>
-      <button class="btn" type="button" id="clear-cache">Clear saved scans</button>
+      <div class="field">
+        <h3>Stored in this browser</h3>
+        <ul class="rows">
+          <li>
+            <div><strong>API keys</strong><p class="hint">Only in this browser profile. Remove one under AI model.</p></div>
+          </li>
+          <li>
+            <div><strong>Saved scans</strong><p class="hint">Your 25 most recent results, so reopening a policy is free.</p></div>
+            <button class="btn" type="button" id="clear-cache">Clear</button>
+          </li>
+          <li>
+            <div><strong>Banner routes</strong><p class="hint">How the AI helper refused each site's banner, so it asks once per site.</p></div>
+            <button class="btn" type="button" id="clear-routes">Forget</button>
+          </li>
+        </ul>
+      </div>
+      <div class="field">
+        <h3>Sent from your browser</h3>
+        <ul class="rows">
+          <li>
+            <div><strong>Policy scans</strong><p class="hint">The document's text goes straight to the provider you chose. There is no Scrutic server, and a provider on your computer keeps it there.</p></div>
+          </li>
+          <li>
+            <div><strong>Cookie banners</strong><p class="hint">Nothing, unless the AI helper is on. Then only banners Scrutic can't refuse by itself are sent to your provider.</p></div>
+          </li>
+        </ul>
+      </div>
+      <p class="hint">No analytics, no tracking. <a href="https://github.com/TressOhi/squint-tldr/blob/main/PRIVACY.md" target="_blank" rel="noopener">Full privacy details</a></p>
     </section>
   </main>
   <script type="module" src="../js/settings.js"></script>

@@ -1,9 +1,9 @@
 // Settings page: which AI provider and model scans use, cookie options, privacy.
 // Everything provider-specific comes from the provider data; this page only renders it.
-import { createClient, type ModelOption } from "../../core/llm";
+import { chooseModels, createClient, type ModelOption } from "../../core/llm";
 import { findProvider, PROVIDERS, type Connection, type ProviderInfo } from "../../core/llm/providers";
 import { el, mustGet } from "../dom";
-import { connectionFor, getSettings, saveConnection, setSettings } from "../../platform/storage";
+import { activeConnection, clearBannerRoutes, connectionFor, getSettings, saveConnection, setSettings } from "../../platform/storage";
 
 const ui = {
   provider: mustGet("provider", HTMLSelectElement),
@@ -22,7 +22,13 @@ const ui = {
   keyLink: mustGet("key-link", HTMLAnchorElement),
   modelField: mustGet("model-field"),
   model: mustGet("model", HTMLSelectElement),
+  showAllRow: mustGet("show-all-row"),
+  showAll: mustGet("show-all", HTMLInputElement),
+  showAllText: mustGet("show-all-text"),
   autoReject: mustGet("auto-reject", HTMLInputElement),
+  aiBanners: mustGet("ai-banners", HTMLInputElement),
+  aiBannersNeedsModel: mustGet("ai-banners-needs-model"),
+  clearRoutes: mustGet("clear-routes", HTMLButtonElement),
   paused: mustGet("paused", HTMLUListElement),
   noPaused: mustGet("no-paused"),
   clearCache: mustGet("clear-cache", HTMLButtonElement),
@@ -47,6 +53,8 @@ async function renderProvider(): Promise<void> {
   ui.form.hidden = !provider;
   ui.keyHelp.hidden = !provider?.keyUrl;
   ui.modelField.hidden = true;
+  ui.showAll.checked = false;
+  listed = null;
   if (!provider) {
     setStatus("");
     return;
@@ -63,6 +71,8 @@ async function renderProvider(): Promise<void> {
   ui.key.value = "";
   ui.key.placeholder = conn.apiKey ? `Saved (…${conn.apiKey.slice(-4)})` : (provider.keyPlaceholder ?? "");
   ui.remove.hidden = !conn.apiKey;
+  // "No key yet?" only helps until there is one.
+  ui.keyHelp.hidden = !provider.keyUrl || !!conn.apiKey;
   if (provider.keyUrl) {
     ui.keyLink.href = provider.keyUrl;
     ui.keyLink.textContent = new URL(provider.keyUrl).hostname;
@@ -80,12 +90,35 @@ async function renderProvider(): Promise<void> {
   }
 }
 
+/** The last full list from the provider, so "Show all models" can redraw without asking again. */
+let listed: { models: readonly ModelOption[]; provider: ProviderInfo } | null = null;
+
+/** Offers the models that suit scans, recommended first; the rest only with "Show all models". */
 function renderModels(models: readonly ModelOption[], selected: string): void {
-  const options = models.some((m) => m.id === selected) || !selected ? models : [{ id: selected, label: selected }, ...models];
-  ui.model.replaceChildren(...options.map((m) => el("option", { value: m.id }, m.label === m.id ? m.id : `${m.label} (${m.id})`)));
+  const provider = selectedProvider();
+  if (!provider) return;
+  listed = { models, provider };
+  const { suitable, hidden } = chooseModels(models, provider);
+  const shown = ui.showAll.checked ? [...suitable, ...hidden] : suitable;
+  // Never drop the model in use, even if it's one we'd hide.
+  const current = models.find((m) => m.id === selected) ?? { id: selected, label: selected };
+  const options = !selected || shown.some((m) => m.id === selected) ? shown : [current, ...shown];
+
+  ui.model.replaceChildren(...options.map((m) => el("option", { value: m.id }, modelLabel(m, provider))));
   ui.model.value = selected;
   ui.modelField.hidden = options.length === 0;
+  ui.showAllRow.hidden = hidden.length === 0;
+  ui.showAllText.textContent = `Show all models (${hidden.length} more that may not work for scans)`;
 }
+
+function modelLabel(m: ModelOption, provider: ProviderInfo): string {
+  const name = m.label === m.id ? m.id : `${m.label} (${m.id})`;
+  return m.id === provider.defaultModel ? `${name}, recommended` : name;
+}
+
+ui.showAll.addEventListener("change", () => {
+  if (listed && listed.provider === selectedProvider()) renderModels(listed.models, ui.model.value);
+});
 
 async function listModels(provider: ProviderInfo, conn: Connection): Promise<ModelOption[] | null> {
   try {
@@ -126,12 +159,18 @@ async function connect(): Promise<void> {
       setStatus(`${provider.name} didn't list any models.${provider.local ? " Download one first." : ""}`, "bad");
       return;
     }
+    const { suitable } = chooseModels(models, provider);
     const ids = new Set(models.map((m) => m.id));
-    const model = [conn.model, provider.defaultModel].find((m) => m && ids.has(m)) ?? (models[0] as ModelOption).id;
+    const model = [conn.model, provider.defaultModel].find((m) => m && ids.has(m)) ?? suitable[0]?.id ?? models[0]?.id ?? "";
     await saveConnection(provider, { ...conn, model });
     await renderProvider();
     renderModels(models, model);
-    setStatus(`Connected. ${models.length} model${models.length === 1 ? "" : "s"} available.`, "ok");
+    setStatus(
+      suitable.length > 0
+        ? `Connected. ${suitable.length} model${suitable.length === 1 ? " suits" : "s suit"} policy scans.`
+        : "Connected, but none of the listed models look suitable for policy scans.",
+      suitable.length > 0 ? "ok" : "bad",
+    );
   } catch (err) {
     setStatus(err instanceof Error ? err.message : "That didn't work.", "bad");
   } finally {
@@ -163,6 +202,10 @@ ui.remove.addEventListener("click", () => {
 async function renderCookies(): Promise<void> {
   const s = await getSettings();
   ui.autoReject.checked = s.autoReject;
+  const ready = activeConnection(s) !== null;
+  ui.aiBanners.checked = s.aiBanners && ready;
+  ui.aiBanners.disabled = !ready || !s.autoReject;
+  ui.aiBannersNeedsModel.hidden = ready;
   ui.noPaused.hidden = s.pausedSites.length > 0;
   ui.paused.replaceChildren(
     ...s.pausedSites.map((site) =>
@@ -170,7 +213,18 @@ async function renderCookies(): Promise<void> {
   );
 }
 
-ui.autoReject.addEventListener("change", () => void setSettings({ autoReject: ui.autoReject.checked }));
+ui.autoReject.addEventListener("change", () => void setSettings({ autoReject: ui.autoReject.checked }).then(renderCookies));
+ui.aiBanners.addEventListener("change", () => void setSettings({ aiBanners: ui.aiBanners.checked }));
+ui.clearRoutes.addEventListener("click", () => {
+  void clearBannerRoutes().then(() => {
+    ui.clearRoutes.textContent = "Forgotten";
+    ui.clearRoutes.disabled = true;
+  });
+});
+// Connecting or removing a model changes whether the AI helper can be turned on.
+chrome.storage.onChanged.addListener((changes) => {
+  if ("connections" in changes || "provider" in changes) void renderCookies();
+});
 
 async function unpause(site: string): Promise<void> {
   const { pausedSites } = await getSettings();

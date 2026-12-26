@@ -1,6 +1,6 @@
 // The side panel: scanning by link with each protocol, caching, cancelling, errors.
 import type { BrowserContext, Page } from "@playwright/test";
-import { expect, fakeProvider, pageErrors, pageUrl, providerFor, servePolicy, test, useProvider } from "./fixtures";
+import { autoOpenedSettings, expect, fakeProvider, pageErrors, pageUrl, providerFor, servePolicy, test, useProvider } from "./fixtures";
 import type { ProviderInfo } from "../../src/core/llm/providers";
 
 async function openPanel(context: BrowserContext, extensionId: string): Promise<Page> {
@@ -32,6 +32,13 @@ test("renders and asks to connect a model", async ({ context, extensionId }) => 
   expect(errors).toEqual([]);
 });
 
+test("the site switch shows off, not just greyed out, when auto-reject is off everywhere", async ({ context, extensionId }) => {
+  const panel = await openPanel(context, extensionId);
+  await panel.evaluate(() => chrome.storage.local.set({ autoReject: false }));
+  await expect(panel.getByRole("switch", { name: /Auto-reject on/ })).not.toBeChecked();
+  await expect(panel.getByRole("switch", { name: /Auto-reject on/ })).toBeDisabled();
+});
+
 test("anthropic-messages: bare domain, one call per double click, cache, then Clear result", async ({ context, extensionId }) => {
   const provider = providerFor("anthropic-messages");
   const model = provider.defaultModel ?? "test-model";
@@ -41,7 +48,7 @@ test("anthropic-messages: bare domain, one call per double click, cache, then Cl
   const errors = pageErrors(panel);
 
   // No "https://", and a double submit while the first is still in flight.
-  await panel.getByLabel("Link to a policy").fill("policy.squint.test/privacy");
+  await panel.getByLabel("Link to a policy").fill("policy.scrutic.test/privacy");
   await panel.locator("#link-submit").dblclick();
   await panel.getByLabel("Link to a policy").press("Enter");
   await expect(panel.locator(".flag-title")).toHaveText("Sells your data", { timeout: 10_000 });
@@ -72,7 +79,7 @@ test("openai-chat: falls back to a prompted schema when JSON-schema output is re
   const panel = await connected(context, extensionId, provider, "test-model");
   const errors = pageErrors(panel);
 
-  await scanLink(panel, "https://policy.squint.test/privacy");
+  await scanLink(panel, "https://policy.scrutic.test/privacy");
   await expect(panel.locator(".flag-title")).toHaveText("Sells your data", { timeout: 10_000 });
   // First try asked for strict JSON-schema output; the retry put the schema in the prompt.
   expect(fake.scans).toBe(2);
@@ -87,10 +94,10 @@ test("openai-chat: falls back to a prompted schema when JSON-schema output is re
 test("Cancel stops a link that is still downloading", async ({ context, extensionId }) => {
   const provider = providerFor("openai-chat");
   await fakeProvider(context, provider, { models: ["test-model"] });
-  await context.route("https://slow.squint.test/**", () => undefined); // never answers
+  await context.route("https://slow.scrutic.test/**", () => undefined); // never answers
   const panel = await connected(context, extensionId, provider, "test-model");
 
-  await scanLink(panel, "https://slow.squint.test/terms");
+  await scanLink(panel, "https://slow.scrutic.test/terms");
   await expect(panel.locator("#status-text")).toHaveText("Fetching the page…");
   await panel.getByRole("button", { name: "Cancel" }).click();
   await expect(panel.locator("#status")).toBeHidden();
@@ -105,4 +112,63 @@ test("a link that isn't a web address shows an error", async ({ context, extensi
   await scanLink(panel, "not a link");
   await expect(panel.locator("#error")).toHaveText("That doesn't look like a web address.");
   expect(fake.scans).toBe(0);
+});
+
+const ORDINARY_PAGE = `<!doctype html><html><head><title>Banana bread</title></head><body>
+  <main><h1>Easy banana bread</h1><p>Mash three ripe bananas, stir in butter, sugar and an egg, fold in the flour and bake for an hour.</p>
+  <p>It keeps for three days in a tin, and freezes well. Try adding walnuts or chocolate chips for a change.</p></main>
+  <footer><a href="/about">About</a> <a href="/legal/privacy">Privacy Policy</a> <a href="/terms">Terms of Use</a> <a href="https://elsewhere.example/">Partners</a></footer>
+</body></html>`;
+
+test("an ordinary page gets an instant answer without a model call, and can be scanned anyway", async ({ context, extensionId }) => {
+  const provider = providerFor("openai-chat");
+  const fake = await fakeProvider(context, provider, { models: ["test-model"] });
+  await context.route("https://recipes.scrutic.test/**", (route) => route.fulfill({ contentType: "text/html", body: ORDINARY_PAGE }));
+  const panel = await connected(context, extensionId, provider, "test-model");
+  const errors = pageErrors(panel);
+
+  await scanLink(panel, "https://recipes.scrutic.test/banana-bread");
+  await expect(panel.locator(".not-policy .flag-title")).toHaveText("This doesn't look like a policy or terms");
+  expect(fake.scans).toBe(0);
+
+  await panel.getByRole("button", { name: "Scan it anyway" }).click();
+  await expect(panel.locator(".verdict")).toHaveText("High risk", { timeout: 10_000 });
+  expect(fake.scans).toBe(1);
+  // The fake's sample flag quotes text that isn't on this page, so the quote check drops it.
+  await expect(panel.locator(".footnote")).toContainText("1 flag was dropped");
+  expect(errors).toEqual([]);
+});
+
+test("scanning a page that isn't a policy offers the policies it links to", async ({ context, extensionId }) => {
+  // Let the settings tab that opens on install appear first, so it can't take over a blank tab below.
+  await autoOpenedSettings(context, extensionId);
+  const provider = providerFor("openai-chat");
+  const fake = await fakeProvider(context, provider, { models: ["test-model"] });
+  await context.route("https://recipes.scrutic.test/**", (route) => route.fulfill({ contentType: "text/html", body: ORDINARY_PAGE }));
+  await servePolicy(context, "https://recipes.scrutic.test/legal");
+
+  const site = await context.newPage();
+  await site.goto("https://recipes.scrutic.test/banana-bread");
+  // The panel shows the active tab of its window; a test page has no window, so point it at the site.
+  const panel = await context.newPage();
+  const tab = await site.evaluate(() => location.href).then(async (url) => {
+    const probe = await openPanel(context, extensionId);
+    const t = await probe.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0], url);
+    await probe.close();
+    return t;
+  });
+  await panel.addInitScript((t) => {
+    chrome.tabs.query = () => Promise.resolve([t]);
+  }, tab);
+  await panel.goto(pageUrl(extensionId, "sidepanel"));
+  await useProvider(panel, provider, { apiKey: "test-key", model: "test-model", baseUrl: "" });
+
+  await panel.getByRole("button", { name: "Scan this page" }).click();
+  await expect(panel.locator(".policy-link")).toHaveText(["Scan “Privacy Policy”", "Scan “Terms of Use”"]);
+  expect(fake.scans).toBe(0);
+
+  await panel.getByRole("button", { name: "Scan “Privacy Policy”" }).click();
+  await expect(panel.locator(".flag-title").first()).toHaveText("Sells your data", { timeout: 10_000 });
+  await expect(panel.locator(".doc-meta")).toContainText("recipes.scrutic.test");
+  expect(fake.scans).toBe(1);
 });
